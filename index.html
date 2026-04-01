@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Reckitt GBS Summit</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  width: 100%; height: 100%;
+  overflow: hidden;
+  background: #000;
+  position: fixed;
+  inset: 0;
+  /* Prevent pull-to-refresh on Android */
+  overscroll-behavior: none;
+}
+
+#app { position: fixed; inset: 0; overflow: hidden; }
+
+/* Progress bar */
+#progress {
+  position: absolute;
+  top: env(safe-area-inset-top, 0px);
+  left: 0; right: 0;
+  display: flex;
+  gap: 3px;
+  padding: 14px 12px 0;
+  z-index: 30;
+  pointer-events: none;
+}
+.seg {
+  flex: 1;
+  height: 2.5px;
+  border-radius: 2px;
+  background: rgba(255,255,255,0.28);
+  overflow: hidden;
+}
+.seg-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: #fff;
+  width: 0%;
+  transition: none;
+}
+
+/* Slides */
+.slide {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  pointer-events: none;
+  background: #000;
+}
+.slide.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  /* Prevent iOS from going fullscreen on double tap */
+  -webkit-playsinline: true;
+}
+
+/* Pause indicator */
+#pause-indicator {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 22;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+#pause-indicator.visible { opacity: 1; }
+.pause-icon {
+  width: 60px; height: 60px;
+  border-radius: 50%;
+  background: rgba(0,0,0,0.45);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.pause-bar {
+  width: 4px; height: 18px;
+  background: #fff;
+  border-radius: 2px;
+}
+
+/* Tap zones */
+#tap-prev {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 35%;
+  z-index: 20;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#tap-next {
+  position: absolute;
+  right: 0; top: 0; bottom: 0;
+  width: 65%;
+  z-index: 20;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Loading spinner */
+#loader {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 25;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#loader.visible { opacity: 1; pointer-events: auto; }
+.spinner {
+  width: 32px; height: 32px;
+  border: 2.5px solid rgba(255,255,255,0.2);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Play gate */
+#play-gate {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: rgba(0,0,0,0.2);
+  transition: opacity 0.35s ease;
+}
+#play-gate.hidden { opacity: 0; pointer-events: none; }
+.play-btn {
+  width: 80px; height: 80px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.18);
+  border: 2px solid rgba(255,255,255,0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: pulse 2s ease-in-out infinite;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.09); opacity: 0.82; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="progress"></div>
+  <div id="slides"></div>
+  <div id="pause-indicator">
+    <div class="pause-icon">
+      <div class="pause-bar"></div>
+      <div class="pause-bar"></div>
+    </div>
+  </div>
+  <div id="loader"><div class="spinner"></div></div>
+  <div id="play-gate">
+    <div class="play-btn">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="white">
+        <polygon points="7,3 21,12 7,21"></polygon>
+      </svg>
+    </div>
+  </div>
+  <div id="tap-prev"></div>
+  <div id="tap-next"></div>
+</div>
+
+<script>
+const videos = [
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061267/RR_1_ktp9fq.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061278/RR_2_nep86v.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061267/RR_3_alygp1.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061295/RR_4_r0lerr.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061294/RR_5_ty4fa0.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061278/RR_6_p8luo5.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061299/RR_7_xmj785.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061308/RR_8_long_lsxi7k.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061297/RR_9_a0yigw.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061288/RR_10__y034fp.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061289/RR_11_aeq4c6.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061305/RR_12_uwudox.mp4',
+  'https://res.cloudinary.com/dcr3cmwrf/video/upload/q_auto/f_auto/v1775061301/RR_13_vqcp09.mp4'
+];
+
+const total = videos.length;
+let cur = 0;
+let rafId = null;
+let startTime = null;
+let elapsed = 0;
+let started = false;
+let paused = false;
+let holdTimer = null;
+
+// Build progress segments
+const progressEl = document.getElementById('progress');
+videos.forEach((_, i) => {
+  progressEl.innerHTML += `<div class="seg"><div class="seg-fill" id="p${i}"></div></div>`;
+});
+
+// Build slides
+const slidesEl = document.getElementById('slides');
+videos.forEach((src, i) => {
+  slidesEl.innerHTML += `
+    <div class="slide" id="s${i}">
+      <video id="v${i}"
+        src="${src}"
+        playsinline
+        muted
+        preload="metadata"
+        webkit-playsinline
+        x-webkit-airplay="deny"
+        disableRemotePlayback>
+      </video>
+    </div>`;
+});
+
+function vid(i) { return document.getElementById('v' + i); }
+function fill(i) { return document.getElementById('p' + i); }
+function slide(i) { return document.getElementById('s' + i); }
+const loader = document.getElementById('loader');
+const pauseIndicator = document.getElementById('pause-indicator');
+
+// RAF progress bar — tracks elapsed time so pause/resume works correctly
+function startProgress(duration) {
+  cancelAnimationFrame(rafId);
+  const f = fill(cur);
+  const startElapsed = elapsed;
+  const startNow = performance.now();
+
+  function tick(now) {
+    if (paused) return;
+    const totalElapsed = startElapsed + (now - startNow) / 1000;
+    const pct = Math.min(totalElapsed / duration, 1);
+    f.style.width = (pct * 100) + '%';
+    elapsed = totalElapsed;
+    if (pct < 1) {
+      rafId = requestAnimationFrame(tick);
+    }
+  }
+  rafId = requestAnimationFrame(tick);
+}
+
+function pauseStory() {
+  if (!started || paused) return;
+  paused = true;
+  cancelAnimationFrame(rafId);
+  vid(cur).pause();
+  pauseIndicator.classList.add('visible');
+}
+
+function resumeStory() {
+  if (!started || !paused) return;
+  paused = false;
+  pauseIndicator.classList.remove('visible');
+  const v = vid(cur);
+  const dur = v.duration && isFinite(v.duration) ? v.duration : 8;
+  v.play().catch(() => {});
+  startProgress(dur);
+}
+
+function goTo(idx) {
+  if (!started || idx < 0 || idx >= total) return;
+  paused = false;
+  elapsed = 0;
+  cancelAnimationFrame(rafId);
+  pauseIndicator.classList.remove('visible');
+
+  for (let i = 0; i < total; i++) {
+    slide(i).classList.remove('active');
+    const v = vid(i);
+    v.pause();
+    v.currentTime = 0;
+  }
+  for (let i = 0; i < total; i++) {
+    fill(i).style.width = i < idx ? '100%' : '0%';
+  }
+
+  cur = idx;
+  const v = vid(cur);
+  slide(cur).classList.add('active');
+
+  if (v.readyState < 3) loader.classList.add('visible');
+
+  const doPlay = () => {
+    loader.classList.remove('visible');
+    v.play().then(() => {
+      elapsed = 0;
+      const dur = v.duration && isFinite(v.duration) ? v.duration : 8;
+      startProgress(dur);
+      // Re-sync if duration updates (common on mobile)
+      v.addEventListener('durationchange', function onDur() {
+        if (v.duration && isFinite(v.duration) && !paused) {
+          startProgress(v.duration);
+          v.removeEventListener('durationchange', onDur);
+        }
+      });
+    }).catch(e => {
+      // Android sometimes needs a second attempt
+      setTimeout(() => v.play().catch(() => {}), 300);
+    });
+  };
+
+  if (v.readyState >= 3) {
+    doPlay();
+  } else {
+    v.addEventListener('canplay', doPlay, { once: true });
+    // Android fallback — if canplay doesn't fire, try loading
+    setTimeout(() => {
+      if (v.readyState < 3) {
+        v.load();
+        v.addEventListener('canplay', doPlay, { once: true });
+      }
+    }, 1500);
+  }
+
+  v.onended = () => {
+    cancelAnimationFrame(rafId);
+    fill(cur).style.width = '100%';
+    elapsed = 0;
+    if (cur < total - 1) setTimeout(() => goTo(cur + 1), 200);
+  };
+
+  // Preload next video
+  if (idx + 1 < total) {
+    const next = vid(idx + 1);
+    if (next.readyState === 0) next.load();
+  }
+}
+
+// Show first slide behind play button
+slide(0).classList.add('active');
+// Only preload first two to avoid mobile network overload
+vid(0).load();
+if (total > 1) vid(1).load();
+
+// Play gate
+document.getElementById('play-gate').addEventListener('click', function() {
+  this.classList.add('hidden');
+  started = true;
+  goTo(0);
+}, { once: true });
+
+// ── Interaction: tap to navigate, hold to pause ───────────────────────────
+
+const HOLD_THRESHOLD = 200; // ms before a press is considered a hold
+
+function handlePressStart() {
+  holdTimer = setTimeout(() => {
+    holdTimer = null;
+    pauseStory();
+  }, HOLD_THRESHOLD);
+}
+
+function handlePressEnd(direction) {
+  if (holdTimer !== null) {
+    // Short tap — navigate
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    if (paused) {
+      resumeStory();
+    } else {
+      if (direction === 'next' && cur < total - 1) goTo(cur + 1);
+      if (direction === 'prev' && cur > 0) goTo(cur - 1);
+    }
+  } else {
+    // Was a hold — resume on release
+    resumeStory();
+  }
+}
+
+function handlePressCancel() {
+  if (holdTimer !== null) {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  }
+  if (paused) resumeStory();
+}
+
+const tapNext = document.getElementById('tap-next');
+const tapPrev = document.getElementById('tap-prev');
+
+// Touch events (mobile)
+tapNext.addEventListener('touchstart', (e) => { e.preventDefault(); handlePressStart(); }, { passive: false });
+tapNext.addEventListener('touchend',   (e) => { e.preventDefault(); handlePressEnd('next'); }, { passive: false });
+tapNext.addEventListener('touchcancel',(e) => { e.preventDefault(); handlePressCancel(); }, { passive: false });
+
+tapPrev.addEventListener('touchstart', (e) => { e.preventDefault(); handlePressStart(); }, { passive: false });
+tapPrev.addEventListener('touchend',   (e) => { e.preventDefault(); handlePressEnd('prev'); }, { passive: false });
+tapPrev.addEventListener('touchcancel',(e) => { e.preventDefault(); handlePressCancel(); }, { passive: false });
+
+// Mouse events (desktop testing)
+tapNext.addEventListener('mousedown', () => handlePressStart());
+tapNext.addEventListener('mouseup',   () => handlePressEnd('next'));
+tapNext.addEventListener('mouseleave',() => handlePressCancel());
+
+tapPrev.addEventListener('mousedown', () => handlePressStart());
+tapPrev.addEventListener('mouseup',   () => handlePressEnd('prev'));
+tapPrev.addEventListener('mouseleave',() => handlePressCancel());
+
+// Handle app going to background (tab switch, phone lock)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && started && !paused) {
+    pauseStory();
+  }
+});
+</script>
+</body>
+</html>
